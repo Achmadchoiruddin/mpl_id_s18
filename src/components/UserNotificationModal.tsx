@@ -663,6 +663,10 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
                           <p className="font-semibold text-emerald-300">
                             WhatsApp terhubung{botStatus.userNumber ? `: +${botStatus.userNumber}` : ''}
                           </p>
+                        ) : botStatus.fonnteConfigured ? (
+                          <p className="font-semibold text-emerald-300">
+                            WhatsApp otomatis aktif (Fonnte API)
+                          </p>
                         ) : botStatus.status === 'UNAVAILABLE' ? (
                           <p className="font-semibold text-amber-300">
                             Mode WhatsApp Manual (wa.me)
