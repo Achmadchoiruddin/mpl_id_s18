@@ -1230,31 +1230,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/90 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="bg-[#0e1420] border-2 border-amber-500/50 rounded-2xl w-full max-w-6xl max-h-[95vh] overflow-hidden shadow-2xl flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-1 sm:p-4 bg-black/90 backdrop-blur-md animate-in fade-in duration-200">
+      <div className="bg-[#0e1420] border-2 border-amber-500/50 rounded-2xl w-full max-w-6xl h-[96vh] sm:h-auto sm:max-h-[95vh] overflow-hidden shadow-2xl flex flex-col">
         
         {/* Toast alert */}
         {saveToast && (
-          <div className={`absolute top-4 right-4 z-50 px-4 py-2 rounded-xl font-bold text-xs shadow-xl animate-in fade-in slide-in-from-top-2 flex items-center gap-2 ${
+          <div className={`absolute left-3 right-3 sm:left-auto sm:right-4 top-3 sm:top-4 z-50 max-w-[calc(100%-1.5rem)] sm:max-w-md px-3 sm:px-4 py-2 rounded-xl font-bold text-xs shadow-xl animate-in fade-in slide-in-from-top-2 flex items-center gap-2 ${
             isErrorToast ? 'bg-rose-600 text-white' : 'bg-emerald-500 text-black'
           }`}>
             {isErrorToast ? <AlertTriangle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
-            <span>{saveToast}</span>
+            <span className="break-words">{saveToast}</span>
           </div>
         )}
 
         {/* Admin Dashboard Header */}
-        <div className="p-4 sm:p-5 bg-gradient-to-r from-[#171118] via-[#1b1712] to-[#121824] border-b border-slate-800 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 via-orange-500 to-red-600 flex items-center justify-center font-display font-black text-black text-xl shadow-lg shadow-amber-500/30">
+        <div className="p-3 sm:p-5 bg-gradient-to-r from-[#171118] via-[#1b1712] to-[#121824] border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-gradient-to-br from-amber-400 via-orange-500 to-red-600 flex items-center justify-center font-display font-black text-black text-base sm:text-xl shadow-lg shadow-amber-500/30">
               S18
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="font-display font-extrabold text-lg sm:text-xl text-white">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h2 className="font-display font-extrabold text-sm sm:text-xl text-white leading-tight">
                   Dashboard Operator MPL ID Season 18
                 </h2>
-                <span className="bg-red-500 text-white font-mono-nums font-black text-[10px] px-2 py-0.5 rounded uppercase tracking-wider flex items-center gap-1 animate-pulse">
+                <span className="hidden sm:flex bg-red-500 text-white font-mono-nums font-black text-[10px] px-2 py-0.5 rounded uppercase tracking-wider items-center gap-1 animate-pulse">
                   <span className="w-1.5 h-1.5 rounded-full bg-white" /> LIVE CONTROL
                 </span>
               </div>

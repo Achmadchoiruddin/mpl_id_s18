@@ -957,7 +957,7 @@ export const NotificationManager: React.FC<NotificationManagerProps> = ({
     <div className="space-y-6">
       
       {/* Top Main Navigation Header */}
-      <div className="rounded-2xl border border-slate-800 bg-gradient-to-r from-slate-900 via-[#101726] to-[#1a1528] p-5 shadow-lg">
+      <div className="rounded-2xl border border-slate-800 bg-gradient-to-r from-slate-900 via-[#101726] to-[#1a1528] p-3 sm:p-5 shadow-lg">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h3 className="flex items-center gap-2.5 font-display text-lg font-bold text-white">
@@ -972,7 +972,7 @@ export const NotificationManager: React.FC<NotificationManagerProps> = ({
           </div>
 
           {/* Sub-Tab Navigation Bar */}
-          <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-900/90 p-1.5 border border-slate-800 text-xs">
+          <div className="flex w-full lg:w-auto items-center gap-1.5 overflow-x-auto rounded-xl bg-slate-900/90 p-1.5 border border-slate-800 text-xs [&>button]:shrink-0">
             <button
               type="button"
               onClick={() => setActiveSubTab('STATS')}

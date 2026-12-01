@@ -130,6 +130,7 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
     error: null
   });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [manualWhatsAppUrl, setManualWhatsAppUrl] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -141,6 +142,15 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
         const response = await fetch('/api/whatsapp-bot/status');
         if (response.ok && active) {
           setBotStatus(await response.json());
+        } else if (active) {
+          setBotStatus((current) => ({
+            ...current,
+            status: 'UNAVAILABLE',
+            isConnected: false,
+            localStatus: 'UNAVAILABLE',
+            fonnteConfigured: false,
+            userNumber: null
+          }));
         }
       } catch {
         if (active) {
@@ -149,6 +159,7 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
             status: 'UNAVAILABLE',
             isConnected: false,
             localStatus: 'UNAVAILABLE',
+            fonnteConfigured: false,
             userNumber: null
           }));
         }
@@ -171,6 +182,15 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
         const response = await fetch('/api/telegram-notifications/status');
         if (response.ok && active) {
           setTelegramStatus(await response.json());
+        } else if (active) {
+          setTelegramStatus({
+            configured: false,
+            botReady: false,
+            chatReady: false,
+            botUsername: null,
+            chatTitle: null,
+            error: 'Server Telegram tidak tersedia.'
+          });
         }
       } catch {
         if (active) {
@@ -196,9 +216,12 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
   // Auto-dismiss toast
   useEffect(() => {
     if (!toastMessage) return;
-    const timer = setTimeout(() => setToastMessage(null), 3500);
+    const timer = setTimeout(() => {
+      setToastMessage(null);
+      setManualWhatsAppUrl(null);
+    }, manualWhatsAppUrl ? 12000 : 3500);
     return () => clearTimeout(timer);
-  }, [toastMessage]);
+  }, [toastMessage, manualWhatsAppUrl]);
 
   if (!isOpen) return null;
 
@@ -295,6 +318,7 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
       return;
     }
     setIsSending(true);
+    setManualWhatsAppUrl(null);
 
     // Save sender identity to localStorage for future use
     try {
@@ -312,6 +336,8 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
     const formattedText = buildFormattedMessage();
     const sentChannels: string[] = [];
     const failures: string[] = [];
+    let whatsappFallbackUrl: string | null = null;
+    const whatsappUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(formattedText)}`;
     const recordResult = (targetChannel: 'WHATSAPP' | 'TELEGRAM', status: 'SENT' | 'FAILED') => {
       onNotificationLogged({
         channel: targetChannel,
@@ -326,33 +352,48 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
 
     try {
       if (channel === 'WHATSAPP' || channel === 'BOTH') {
-        try {
-          const response = await fetch('/api/whatsapp-bot/send', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              to: cleanPhone,
-              message: formattedText,
-              senderName: senderName.trim(),
-              senderClass: senderClass.trim(),
-              recipientName: recipientName.trim()
-            }),
-            signal: AbortSignal.timeout(60000)
-          });
-          const data = await response.json().catch(() => ({}));
-          if (!response.ok || !data.success) {
-            throw new Error(data.error || 'Bot WhatsApp gagal mengirim pesan.');
+        if (!botStatus.isConnected && !botStatus.fonnteConfigured) {
+          whatsappFallbackUrl = whatsappUrl;
+          if (channel === 'WHATSAPP') {
+            window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+            sentChannels.push('WhatsApp (Manual)');
+            recordResult('WHATSAPP', 'SENT');
+          } else {
+            failures.push('Bot WhatsApp belum terhubung.');
+            recordResult('WHATSAPP', 'FAILED');
           }
-          sentChannels.push('WhatsApp');
-          recordResult('WHATSAPP', 'SENT');
-        } catch (error) {
-          const errorMessage = error instanceof Error && error.name === 'TimeoutError'
-            ? 'Waktu tunggu pengiriman habis. Periksa koneksi Fonnte dan server WhatsApp.'
-            : error instanceof Error
-              ? error.message
-              : 'gagal mengirim pesan.';
-          failures.push(`WhatsApp: ${errorMessage}`);
-          recordResult('WHATSAPP', 'FAILED');
+        } else {
+          try {
+            const response = await fetch('/api/whatsapp-bot/send', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                to: cleanPhone,
+                message: formattedText,
+                senderName: senderName.trim(),
+                senderClass: senderClass.trim(),
+                recipientName: recipientName.trim()
+              }),
+              signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
+                ? AbortSignal.timeout(60000)
+                : undefined
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.success) {
+              throw new Error(data.error || 'Bot WhatsApp gagal mengirim pesan.');
+            }
+            sentChannels.push('WhatsApp');
+            recordResult('WHATSAPP', 'SENT');
+          } catch (error) {
+            const errorMessage = error instanceof Error && error.name === 'TimeoutError'
+              ? 'Waktu tunggu pengiriman habis. Periksa koneksi Fonnte dan server WhatsApp.'
+              : error instanceof Error
+                ? error.message
+                : 'gagal mengirim pesan.';
+            failures.push(`WhatsApp: ${errorMessage}`);
+            whatsappFallbackUrl = whatsappUrl;
+            recordResult('WHATSAPP', 'FAILED');
+          }
         }
       }
 
@@ -387,7 +428,10 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
 
     const summary = sentChannels.length
       ? `Terkirim via ${sentChannels.join(' & ')}.`
-      : 'Pesan tidak berhasil dikirim.';
+      : whatsappFallbackUrl
+        ? 'Pengiriman otomatis gagal. Pesan siap dikirim manual lewat WhatsApp.'
+        : 'Pesan tidak berhasil dikirim.';
+    setManualWhatsAppUrl(whatsappFallbackUrl);
     setToastMessage([summary, ...failures].join(' '));
   };
 
@@ -416,38 +460,48 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto">
-      <div className="relative w-full max-w-3xl rounded-3xl border border-slate-700/80 bg-gradient-to-b from-[#131926] via-[#0d121c] to-[#090d14] text-slate-100 shadow-2xl overflow-hidden my-auto animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-1.5 sm:p-4 bg-black/85 backdrop-blur-md">
+      <div className="relative flex max-h-[96dvh] w-full max-w-3xl flex-col rounded-2xl sm:rounded-3xl border border-slate-700/80 bg-gradient-to-b from-[#131926] via-[#0d121c] to-[#090d14] text-slate-100 shadow-2xl overflow-hidden animate-in fade-in duration-200">
         
         {/* Floating Toast */}
         {toastMessage && (
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-amber-500 text-black font-bold text-xs shadow-2xl flex items-center gap-2 animate-bounce">
+          <div role="status" className="absolute left-2 right-2 top-2 z-50 mx-auto flex max-w-xl flex-wrap items-center justify-center gap-2 rounded-xl bg-amber-500 px-3 py-2 text-center text-xs font-bold text-black shadow-2xl sm:left-1/2 sm:right-auto sm:top-4 sm:-translate-x-1/2 sm:flex-nowrap sm:px-4">
             <CheckCircle className="w-4 h-4" />
             <span>{toastMessage}</span>
+            {manualWhatsAppUrl && (
+              <a
+                href={manualWhatsAppUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-lg bg-emerald-700 px-3 py-1.5 font-bold text-white hover:bg-emerald-800"
+              >
+                Buka WhatsApp
+              </a>
+            )}
           </div>
         )}
 
         {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-slate-800/80 px-6 py-5 bg-slate-900/60">
-          <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800/80 px-3 py-3 sm:px-6 sm:py-5 bg-slate-900/60">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <div className="flex -space-x-2">
-              <div className="w-9 h-9 rounded-xl bg-emerald-500 flex items-center justify-center text-white shadow-lg shadow-emerald-500/30">
-                <MessageCircle className="w-5 h-5 fill-white" />
+              <div className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white shadow-lg shadow-emerald-500/30">
+                <MessageCircle className="h-4 w-4 sm:h-5 sm:w-5 fill-white" />
               </div>
-              <div className="w-9 h-9 rounded-xl bg-sky-500 flex items-center justify-center text-white shadow-lg shadow-sky-500/30">
-                <Send className="w-4 h-4 fill-white" />
+              <div className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500 text-white shadow-lg shadow-sky-500/30">
+                <Send className="h-3.5 w-3.5 sm:h-4 sm:w-4 fill-white" />
               </div>
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-display font-extrabold text-base sm:text-lg text-white">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1 sm:gap-2">
+                <h3 className="font-display font-extrabold text-sm sm:text-lg leading-tight text-white">
                   Kirim Notifikasi Pengguna
                 </h3>
-                <span className="bg-amber-400 text-black text-[10px] font-black px-2 py-0.5 rounded uppercase">
+                <span className="shrink-0 rounded bg-amber-400 px-1.5 py-0.5 text-[9px] sm:px-2 sm:text-[10px] font-black uppercase text-black">
                   MPL S18
                 </span>
               </div>
-              <p className="text-xs text-slate-400">
+              <p className="mt-0.5 text-[10px] leading-snug sm:text-xs text-slate-400">
                 Pilih WhatsApp / Telegram, isi data, pilih kontak, dan kirim notifikasi secara instan.
               </p>
             </div>
@@ -455,7 +509,7 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
 
           <button
             onClick={onClose}
-            className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors cursor-pointer"
+            className="shrink-0 rounded-xl bg-slate-800/80 p-1.5 sm:p-2 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors cursor-pointer"
             title="Tutup Modal"
           >
             <X className="w-5 h-5" />
@@ -463,10 +517,10 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
         </div>
 
         {/* Tab Navigation: Kirim Notifikasi vs Riwayat Notifikasi */}
-        <div className="flex border-b border-slate-800/80 bg-slate-950/40 px-6 pt-3 gap-2 text-xs">
+        <div className="flex shrink-0 gap-2 overflow-x-auto border-b border-slate-800/80 bg-slate-950/40 px-2 pt-2 text-xs sm:px-6 sm:pt-3 [&>button]:shrink-0">
           <button
             onClick={() => setActiveTab('SEND')}
-            className={`pb-3 px-3 font-bold border-b-2 flex items-center gap-2 cursor-pointer transition-all ${
+            className={`whitespace-nowrap pb-2.5 px-2 sm:pb-3 sm:px-3 font-bold border-b-2 flex items-center gap-2 cursor-pointer transition-all ${
               activeTab === 'SEND'
                 ? 'border-amber-400 text-amber-400'
                 : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -478,7 +532,7 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
 
           <button
             onClick={() => setActiveTab('HISTORY')}
-            className={`pb-3 px-3 font-bold border-b-2 flex items-center gap-2 cursor-pointer transition-all ${
+            className={`whitespace-nowrap pb-2.5 px-2 sm:pb-3 sm:px-3 font-bold border-b-2 flex items-center gap-2 cursor-pointer transition-all ${
               activeTab === 'HISTORY'
                 ? 'border-amber-400 text-amber-400'
                 : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -493,7 +547,7 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 max-h-[75vh] overflow-y-auto space-y-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-6 space-y-5 sm:space-y-6">
 
           {/* TAB 1: FORM PENGIRIMAN NOTIFIKASI */}
           {activeTab === 'SEND' && (
@@ -507,43 +561,43 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
                   </span>
                   <span>Pilih Saluran Pengiriman (WhatsApp atau Telegram):</span>
                 </label>
-                <div className="grid grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
                   <button
                     type="button"
                     onClick={() => setChannel('WHATSAPP')}
-                    className={`flex items-center justify-center gap-2 py-3 px-3 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+                    className={`flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-2 sm:py-3 sm:px-3 rounded-xl border text-[11px] sm:text-xs font-bold cursor-pointer transition-all ${
                       channel === 'WHATSAPP'
                         ? 'border-emerald-500 bg-emerald-950/60 text-emerald-300 ring-2 ring-emerald-500/40 shadow-lg shadow-emerald-950'
                         : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:border-slate-700 hover:text-white'
                     }`}
                   >
-                    <MessageCircle className="w-4 h-4 text-emerald-400 fill-emerald-400/20" />
+                    <MessageCircle className="w-4 h-4 shrink-0 text-emerald-400 fill-emerald-400/20" />
                     <span>WhatsApp</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setChannel('TELEGRAM')}
-                    className={`flex items-center justify-center gap-2 py-3 px-3 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+                    className={`flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-2 sm:py-3 sm:px-3 rounded-xl border text-[11px] sm:text-xs font-bold cursor-pointer transition-all ${
                       channel === 'TELEGRAM'
                         ? 'border-sky-500 bg-sky-950/60 text-sky-300 ring-2 ring-sky-500/40 shadow-lg shadow-sky-950'
                         : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:border-slate-700 hover:text-white'
                     }`}
                   >
-                    <Send className="w-4 h-4 text-sky-400" />
+                    <Send className="w-4 h-4 shrink-0 text-sky-400" />
                     <span>Telegram</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setChannel('BOTH')}
-                    className={`flex items-center justify-center gap-2 py-3 px-3 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+                    className={`flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-2 sm:py-3 sm:px-3 rounded-xl border text-[11px] sm:text-xs font-bold cursor-pointer transition-all ${
                       channel === 'BOTH'
                         ? 'border-amber-500 bg-amber-950/60 text-amber-300 ring-2 ring-amber-500/40 shadow-lg shadow-amber-950'
                         : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:border-slate-700 hover:text-white'
                     }`}
                   >
-                    <Sparkles className="w-4 h-4 text-amber-400" />
+                    <Sparkles className="w-4 h-4 shrink-0 text-amber-400" />
                     <span>Keduanya</span>
                   </button>
                 </div>
@@ -605,14 +659,22 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
                     <div className="flex items-start gap-2 text-xs">
                       <MessageCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
                       <div>
-                        {botStatus.localStatus === 'CONNECTED' && (
+                        {botStatus.localStatus === 'CONNECTED' ? (
                           <p className="font-semibold text-emerald-300">
                             WhatsApp terhubung{botStatus.userNumber ? `: +${botStatus.userNumber}` : ''}
+                          </p>
+                        ) : botStatus.status === 'UNAVAILABLE' ? (
+                          <p className="font-semibold text-amber-300">
+                            Mode WhatsApp Manual (wa.me)
+                          </p>
+                        ) : (
+                          <p className="font-semibold text-slate-300">
+                            Bot WhatsApp belum terhubung ({botStatus.status})
                           </p>
                         )}
                       </div>
                     </div>
-                    {!botStatus.isConnected && (
+                    {!botStatus.isConnected && botStatus.status !== 'UNAVAILABLE' && (
                       <button
                         type="button"
                         onClick={handleRestartBot}
@@ -628,7 +690,9 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
                     <p className="mt-2 text-xs text-rose-300">{botStatus.errorMessage}</p>
                   )}
                   {botStatus.status === 'UNAVAILABLE' && (
-                    <p className="mt-2 text-xs text-rose-300">Server bot WhatsApp tidak dapat dihubungi.</p>
+                    <p className="mt-2 text-xs text-slate-400">
+                      Server bot WhatsApp tidak tersedia di hosting ini. Pesan WhatsApp akan dibuka langsung lewat aplikasi WhatsApp (wa.me).
+                    </p>
                   )}
                 </div>
               )}
@@ -781,11 +845,11 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
               </div>
 
               {/* 5. Kirim Notifikasi Button */}
-              <div>
+              <div className="space-y-2.5">
                 <button
                   type="submit"
                   disabled={isSending}
-                  className={`w-full py-3.5 px-4 rounded-xl font-display font-extrabold text-sm uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow-lg transition-all ${
+                  className={`w-full py-3.5 px-4 rounded-xl font-display font-extrabold text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow-lg transition-all ${
                     channel === 'WHATSAPP'
                       ? 'bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-black shadow-emerald-500/20'
                       : channel === 'TELEGRAM'
@@ -793,7 +857,7 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
                         : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-black shadow-amber-500/20'
                   }`}
                 >
-                  <Send className="w-4 h-4" />
+                  <Send className="w-4 h-4 shrink-0" />
                   <span>
                     {isSending
                       ? 'Mengirim Notifikasi...'
@@ -806,6 +870,18 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
                         }`}
                   </span>
                 </button>
+
+                {manualWhatsAppUrl && (
+                  <a
+                    href={manualWhatsAppUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-full py-3 px-4 rounded-xl border border-emerald-500/40 bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all"
+                  >
+                    <ExternalLink className="w-4 h-4 shrink-0" />
+                    <span>Buka Aplikasi WhatsApp Sekarang (wa.me)</span>
+                  </a>
+                )}
               </div>
 
             </form>
@@ -964,7 +1040,7 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
         </div>
 
         {/* Modal Footer */}
-        <div className="flex items-center justify-between border-t border-slate-800/80 px-6 py-4 bg-slate-900/60 text-xs">
+        <div className="flex shrink-0 flex-col items-start justify-between gap-2 border-t border-slate-800/80 bg-slate-900/60 px-3 py-2.5 text-[10px] sm:flex-row sm:items-center sm:px-6 sm:py-4 sm:text-xs">
           <div className="flex items-center gap-2 text-slate-400">
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
             <span>Integrasi Resmi WhatsApp Web & Telegram API MPL ID S18</span>
